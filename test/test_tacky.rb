@@ -174,4 +174,38 @@ class TackyTest < Minitest::Test
     assert_equal(bar.value(val: 10), bar.value(val: 10))
     assert_equal(bar.value(val: true), bar.value(val: true))
   end
+
+  def test_passes_optional_positionals_before_keywords
+    foo = Object.new
+    def foo.value(one, two = 0, three: 3)
+      [one, two, three]
+    end
+    bar = Tacky.new(foo)
+    assert_equal([1, 2, 3], bar.value(1, 2))
+    assert_equal([1, { x: 1 }, 3], bar.value(1, { x: 1 }))
+    assert_equal([1, 2, 4], bar.value(1, 2, three: 4))
+  end
+
+  def test_separates_hash_and_keywords
+    foo = Object.new
+    def foo.value(one = {}, **opts)
+      [one, opts, Object.new]
+    end
+    bar = Tacky.new(foo)
+    positional = bar.value({ x: 1 })
+    keywords = bar.value(x: 1)
+    assert_equal([{ x: 1 }, {}], positional[0, 2])
+    assert_equal([{}, { x: 1 }], keywords[0, 2])
+    assert_equal([true, true], [positional.equal?(bar.value({ x: 1 })), keywords.equal?(bar.value(x: 1))])
+  end
+
+  def test_passes_rest_and_keyword_rest
+    foo = Object.new
+    def foo.value(*items, **opts)
+      [items, opts]
+    end
+    bar = Tacky.new(foo)
+    assert_equal([[1, { x: 1 }], { y: 2 }], bar.value(1, { x: 1 }, y: 2))
+    assert_equal([[1, 2], {}], bar.value(1, 2))
+  end
 end

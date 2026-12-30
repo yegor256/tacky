@@ -24,21 +24,17 @@ class Tacky
     @mutex = Mutex.new
   end
 
-  def method_missing(*args)
-    maybe = %i[key keyreq]
+  def method_missing(mtd, *args, **kwargs)
     @mutex.synchronize do
-      key = args.dup
-      mtd = args.shift
+      key = [mtd, args, kwargs]
       unless @cache.key?(key)
-        params = @origin.method(mtd).parameters
-        reqs = params.count { |p| p[0] == :req }
         @cache[key] =
-          if params.any? { |p| maybe.include?(p[0]) } && args.size > reqs
-            @origin.__send__(mtd, *args[0..-2], **args.last) do |*a|
+          if kwargs.empty?
+            @origin.__send__(mtd, *args) do |*a|
               yield(*a) if block_given?
             end
           else
-            @origin.__send__(mtd, *args) do |*a|
+            @origin.__send__(mtd, *args, **kwargs) do |*a|
               yield(*a) if block_given?
             end
           end
