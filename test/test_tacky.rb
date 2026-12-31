@@ -14,7 +14,7 @@ class TackyTest < Minitest::Test
   def test_wraps_simple_object
     foo = Object.new
     def foo.value
-      rand(100)
+      @calls = (@calls || 0) + 1
     end
     bar = Tacky.new(foo)
     first = bar.value
@@ -26,7 +26,7 @@ class TackyTest < Minitest::Test
   def test_passes_hash_args
     foo = Object.new
     def foo.value(one, two:)
-      "#{one} #{rand(one + two)}"
+      [one, two, @calls = (@calls || 0) + 1]
     end
     bar = Tacky.new(foo)
     first = bar.value(42, two: 1)
@@ -40,7 +40,7 @@ class TackyTest < Minitest::Test
   def test_passes_hash_as_arg
     foo = Object.new
     def foo.value(one, two)
-      "#{one} #{rand(one + two.size)}"
+      [one, two, @calls = (@calls || 0) + 1]
     end
     bar = Tacky.new(foo)
     first = bar.value(42, { a: 22 })
@@ -54,7 +54,7 @@ class TackyTest < Minitest::Test
   def test_passes_hash_as_first_arg
     foo = Object.new
     def foo.value(one, two)
-      "#{one} #{rand(one.size + two)}"
+      [one, two, @calls = (@calls || 0) + 1]
     end
     bar = Tacky.new(foo)
     first = bar.value({ a: 22 }, 42)
@@ -68,7 +68,7 @@ class TackyTest < Minitest::Test
   def test_passes_two_hash_args
     foo = Object.new
     def foo.value(one, two, three:, four: 4)
-      "#{one} #{rand(one + two + three + four)}"
+      [one, two, three, four, @calls = (@calls || 0) + 1]
     end
     bar = Tacky.new(foo)
     first = bar.value(42, 43, three: 1, four: 1)
@@ -82,7 +82,7 @@ class TackyTest < Minitest::Test
   def test_passes_default_hash_args
     foo = Object.new
     def foo.value(one, two: 42)
-      "#{one} #{rand(one + two)}"
+      [one, two, @calls = (@calls || 0) + 1]
     end
     bar = Tacky.new(foo)
     first = bar.value(42)
@@ -95,7 +95,7 @@ class TackyTest < Minitest::Test
   def test_passes_one_default_hash_args
     foo = Object.new
     def foo.value(one: 42)
-      "#{one} #{rand(one)}"
+      [one, @calls = (@calls || 0) + 1]
     end
     bar = Tacky.new(foo)
     first = bar.value
@@ -106,7 +106,7 @@ class TackyTest < Minitest::Test
   def test_passes_default_args
     foo = Object.new
     def foo.value(one = 42)
-      "#{one} #{rand(one)}"
+      [one, @calls = (@calls || 0) + 1]
     end
     bar = Tacky.new(foo)
     first = bar.value
@@ -117,10 +117,9 @@ class TackyTest < Minitest::Test
   def test_deep_caching
     foo = Object.new
     def foo.child
+      calls = @calls = (@calls || 0) + 1
       bar = Object.new
-      def bar.value
-        rand(100)
-      end
+      bar.define_singleton_method(:value) { calls }
       bar
     end
     bar = Tacky.new(foo, deep: true)
@@ -167,12 +166,20 @@ class TackyTest < Minitest::Test
   def test_diff_methods_by_hash_params
     foo = Object.new
     def foo.value(*)
-      rand(1000)
+      @calls = (@calls || 0) + 1
     end
     bar = Tacky.new(foo)
     assert_equal(bar.value(val: 5), bar.value(val: 5))
     assert_equal(bar.value(val: 10), bar.value(val: 10))
     assert_equal(bar.value(val: true), bar.value(val: true))
+  end
+
+  def test_preserves_empty_positional_hash
+    foo = Object.new
+    def foo.value(hash)
+      hash
+    end
+    assert_equal({}, Tacky.new(foo).value({}))
   end
 
   def test_passes_optional_positionals_before_keywords
@@ -182,8 +189,18 @@ class TackyTest < Minitest::Test
     end
     bar = Tacky.new(foo)
     assert_equal([1, 2, 3], bar.value(1, 2))
-    assert_equal([1, { x: 1 }, 3], bar.value(1, { x: 1 }))
+    assert_equal([1, { x: 1 }, 3], bar.value(1, { x: 1 }, three: 3))
     assert_equal([1, 2, 4], bar.value(1, 2, three: 4))
+  end
+
+  if Integer(RUBY_VERSION.split('.').first, 10) >= 3
+    def test_passes_optional_hash_without_keywords
+      foo = Object.new
+      def foo.value(one, two = 0, three: 3)
+        [one, two, three]
+      end
+      assert_equal([1, { x: 1 }, 3], Tacky.new(foo).value(1, { x: 1 }))
+    end
   end
 
   def test_separates_hash_and_keywords
@@ -194,8 +211,8 @@ class TackyTest < Minitest::Test
     bar = Tacky.new(foo)
     positional = bar.value({ x: 1 })
     keywords = bar.value(x: 1)
-    assert_equal([{ x: 1 }, {}], positional[0, 2])
-    assert_equal([{}, { x: 1 }], keywords[0, 2])
+    assert_equal([foo.value({ x: 1 })[0, 2], foo.value(x: 1)[0, 2]], [positional[0, 2], keywords[0, 2]])
+    refute_same(positional, keywords) if Hash.respond_to?(:ruby2_keywords_hash?)
     assert_equal([true, true], [positional.equal?(bar.value({ x: 1 })), keywords.equal?(bar.value(x: 1))])
   end
 
