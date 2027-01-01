@@ -24,29 +24,23 @@ class Tacky
     @mutex = Mutex.new
   end
 
-  def method_missing(*args)
-    maybe = %i[key keyreq]
+  def method_missing(mtd, *args)
     @mutex.synchronize do
-      key = args.dup
-      mtd = args.shift
+      key = [
+        mtd, args,
+        args.last.is_a?(Hash) && Hash.respond_to?(:ruby2_keywords_hash?) && Hash.ruby2_keywords_hash?(args.last)
+      ]
       unless @cache.key?(key)
-        params = @origin.method(mtd).parameters
-        reqs = params.count { |p| p[0] == :req }
         @cache[key] =
-          if params.any? { |p| maybe.include?(p[0]) } && args.size > reqs
-            @origin.__send__(mtd, *args[0..-2], **args.last) do |*a|
-              yield(*a) if block_given?
-            end
-          else
-            @origin.__send__(mtd, *args) do |*a|
-              yield(*a) if block_given?
-            end
+          @origin.__send__(mtd, *args) do |*a|
+            yield(*a) if block_given?
           end
         @cache[key] = Tacky.new(@cache[key], deep: @deep) if @deep && STOP.none? { |t| @cache[key].is_a?(t) }
       end
       @cache[key]
     end
   end
+  ruby2_keywords(:method_missing) if respond_to?(:ruby2_keywords, true)
 
   def respond_to?(method, include_private = false)
     @origin.respond_to?(method, include_private)
